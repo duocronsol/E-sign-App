@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
+import { useNavigate, useLocation, useParams } from 'react-router-dom';
 import 'react-toastify/dist/ReactToastify.css';
 import { ToastContainer, toast, Flip } from 'react-toastify';
 // import back canva from "./pdfsb";  
@@ -68,10 +68,13 @@ const TempleteEdit = () => {
   const workspaceRef = useRef<HTMLDivElement | null>(null);
   const textInputRef = useRef<HTMLInputElement | null>(null);
   const location = useLocation();
-  const { templete } = location.state as { templete?: TemplateUserDetails } || {};
+  const { id } = useParams<{ id: string }>();
+  const [templete, setTemplete] = useState<TemplateUserDetails | null>(location.state?.templete || null);
+  const [loading, setLoading] = useState<boolean>(!location.state?.templete);
+  const [templateNotFound, setTemplateNotFound] = useState<boolean>(false);
   const navigate = useNavigate();
   const [isChecked, setIsChecked] = useState(false);
-  const [isPublic, setIsPublic] = useState(false)
+  const [isPublic, setIsPublic] = useState(false);
 
   const handleCheckboxChangePDF = (e :React.ChangeEvent<HTMLInputElement>) => {
     setIsChecked(e.target.checked);
@@ -82,41 +85,52 @@ const TempleteEdit = () => {
 
   useEffect(() => {
     const fetchTemplateData = async () => {
+      const templateName = templete?.name || id;
+      if (!templateName) {
+        setTemplateNotFound(true);
+        setLoading(false);
+        return;
+      }
       try {
-        const response = await fetch(`/api/method/esign_app.api.get_template_json?templete_name=${templete?templete.name:''}`);
+        const response = await fetch(`/api/method/esign_app.api.get_template_json?templete_name=${encodeURIComponent(templateName)}`);
         const result = await response.json();
-        console.log(result);
-        setIsChecked(result.message.use_default_base_pdf);
-        setIsPublic(result.message.is_public)
-        if(result.message.templete_json_data == null || result.message.base_pdf_data == null)
-        {
-          return ;
-        }
-        if (result.message.status === 200) {
-     
-          const parsedData = typeof result.message.templete_json_data === 'string'
-          ? JSON.parse(result.message.templete_json_data)
-          : result.message.templete_json_data;
+        if (result.message && result.message.status === 200) {
+          if (!templete && result.message.name) {
+            setTemplete({
+              name: result.message.name,
+              templete_title: result.message.templete_title || result.message.name,
+              templete_owner_email: result.message.templete_owner_email || '',
+              templete_owner_name: result.message.templete_owner_name || '',
+              templete_created_at: result.message.templete_created_at || '',
+            });
+          }
+          setIsChecked(Boolean(result.message.use_default_base_pdf));
+          setIsPublic(Boolean(result.message.is_public));
+          if (result.message.templete_json_data != null && result.message.base_pdf_data != null) {
+            const parsedData = typeof result.message.templete_json_data === 'string'
+              ? JSON.parse(result.message.templete_json_data)
+              : result.message.templete_json_data;
 
-          const BasePDFData = typeof result.message.base_pdf_data === 'string'
-          ? JSON.parse(result.message.base_pdf_data)
-          : result.message.base_pdf_data;
+            const BasePDFData = typeof result.message.base_pdf_data === 'string'
+              ? JSON.parse(result.message.base_pdf_data)
+              : result.message.base_pdf_data;
 
-        
-        setComponents(parsedData);
-        setdatapdf(BasePDFData);
-          // setComponents(result.message.templete_json_data); --- gives \n \n data,null,2 JSON
+            setComponents(parsedData);
+            setdatapdf(BasePDFData);
+          }
         } else {
-
+          setTemplateNotFound(true);
         }
       } catch (error) {
-
         console.error('Error:', error);
+        setTemplateNotFound(true);
+      } finally {
+        setLoading(false);
       }
     };
 
     fetchTemplateData();
-  }, []);
+  }, [id]);
 
   const Editable = {
     name: "editable",
@@ -806,9 +820,34 @@ const handleSaveTemplete = async() => {
  }
 
 
-if (!templete) {
-  return <div>No template data available</div>;
-}
+  if (loading) {
+    return (
+      <div className="flex h-screen w-screen items-center justify-center bg-gray-50">
+        <div className="flex flex-col items-center gap-3">
+          <div className="h-10 w-10 animate-spin rounded-full border-4 border-teal-600 border-t-transparent"></div>
+          <p className="text-sm text-gray-600 font-medium">Loading Template...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!templete || templateNotFound) {
+    return (
+      <div className="flex h-screen w-screen flex-col items-center justify-center bg-gray-50 p-4">
+        <div className="max-w-md text-center bg-white p-8 rounded-xl shadow-sm border border-gray-100">
+          <div className="text-red-500 mb-3 text-4xl">📑</div>
+          <h2 className="text-xl font-bold text-gray-800 mb-2">Template Not Found</h2>
+          <p className="text-sm text-gray-500 mb-6">The template you are looking for does not exist or has been removed.</p>
+          <button
+            onClick={() => navigate('/templete')}
+            className="px-5 py-2.5 bg-[#283C42] hover:bg-[#1e2e33] text-white rounded-lg text-sm font-medium transition cursor-pointer"
+          >
+            Back to Templates
+          </button>
+        </div>
+      </div>
+    );
+  }
 //-------------------------------------------React UI part -------------------------------------------------
 return (
     <>

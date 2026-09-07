@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
+import { useNavigate, useLocation, useParams } from 'react-router-dom';
 import 'react-toastify/dist/ReactToastify.css';
 import { ToastContainer, toast, Flip } from 'react-toastify';
 // import back canva from "./pdfsb";  
@@ -87,18 +87,18 @@ const Signer = () => {
   const workspaceRef = useRef<HTMLDivElement | null>(null);
   const textInputRef = useRef<HTMLInputElement | null>(null);
   const location = useLocation();
-  const [assignedUser , setAssignedUser] = useState<String[]>([])
+  const { id } = useParams<{ id: string }>();
+  const [assignedUser , setAssignedUser] = useState<String[]>([]);
   const [isCompleted, setIsCompleted] = useState(0);
   const [isRejected, setIsRejected] = useState(0);
-  const { documentData } = location.state as { documentData?: DocumentList } || {};
+  const [documentData, setDocumentData] = useState<DocumentList | null>(location.state?.documentData || null);
+  const [loading, setLoading] = useState<boolean>(!location.state?.documentData);
+  const [docNotFound, setDocNotFound] = useState<boolean>(false);
   const [openSSL_List, setOpenSSL_List] = useState<OpenSSLKey[]>([]);
-  const [openSSLname, setOpenSSLname] = useState<string>('')
+  const [openSSLname, setOpenSSLname] = useState<string>('');
   const email = useSelector(selectEmail);
   const navigate = useNavigate();
-  if (!documentData) {
-    console.log("No document data",JSON.stringify(documentData));
-    return <p>Document not found</p>;
-  }
+
   useEffect(() => {
     if (selectedId !== null) {
       const component = components.find(c => c.id === selectedId);
@@ -110,165 +110,148 @@ const Signer = () => {
     }
   }, [selectedId, target, components]);
 
-
-useEffect(()=>{
-  console.log("Fetch Data before if useEffect  --->>>>>")
-  if(!isCompleted)
-  {
-    console.log("Fetch Data Inside if isCompleted --->>>>>")
-    const fetchAssignedUsers = async () => {
-      try {
-        console.log("Fetch Data Inside function inside try --->>>>>")
-        const response = await fetch(
-          `/api/method/esign_app.api.get_assigned_users_list_check?user_document_name=${documentData.name}`,
-          {
-            method: 'GET',
-            headers: {
-              'Content-Type': 'application/json',
-            },
-          }
-        );
-
-        if (response.ok) {
-          console.log("response Is OK --->>>>>")
-          const data = await response.json();
-          setAssignedUsers(data.message.data.assigned_users || []);
-          setOpenSSL_List(data.message.data.opensslusedlist || []);
-          setIsRejected(data.message.data.isRejected || 0 )
-          console.log('Data OPen SSL =======>',data.message.data.opensslusedlist)
-
-          const assignedUsers: Record<string, User> = JSON.parse(data.message.data.assigned_users);
-          console.log("here is Assigned user List data",assignedUsers);
-          const statusCounts: Record<string, number> = {
-            unseen: 0,
-            open: 0,
-            close: 0,
-          };
-
-          Object.values(assignedUsers).forEach((user) => {
-            if (user.status in statusCounts) {
-              statusCounts[user.status]++;
-            }
-          });
-          console.log(statusCounts,"-------------------->IMG Count-------------")
-          if (statusCounts.unseen > 0) {
-            setIsCompleted(0);
-            return;
-          }
-          if (statusCounts.open > 0) {
-            setIsCompleted(0);
-            return;
-          } 
-          
-          if((statusCounts.open + statusCounts.unseen)==0){
-            setIsCompleted(1);
-            updateDocumentStatus();
-          }
-
-        } else {
-          console.error('Error fetching data:', response.statusText);
+  const updateDocumentStatus = async (targetDocName?: string) => {
+    const docName = targetDocName || documentData?.name || id;
+    if (!docName) return;
+    try {
+      const response = await fetch(
+        `/api/method/esign_app.api.update_document_status_confirm?user_document_name=${encodeURIComponent(docName)}`,
+        {
+          method: 'POST', 
+          headers: {
+            'Content-Type': 'application/json',
+          },
         }
-      } catch (error) {
-        console.error('Fetch error:', error);
-      } finally {
-      
+      );
+
+      if (response.ok) {
+        const data = await response.json();
+        console.log(data.message , 'Document status updated successfully.',isCompleted);
       }
-    };
-
-    fetchAssignedUsers();
-  }
-
-},[])
-
-const updateDocumentStatus = async () => {
-  console.log('inside updateDocumentStatus');
-  try {
-    const response = await fetch(
-      `/api/method/esign_app.api.update_document_status_confirm?user_document_name=${documentData.name}`,
-      {
-        method: 'POST', 
-        headers: {
-          'Content-Type': 'application/json',
-        },
-      }
-    );
-
-    if (response.ok) {
-      console.log('inside updateDocumentStatus ------------> OK')
-      const data = await response.json();
-      console.log(data.message , 'Document status updated successfully.',isCompleted);
-    } else {
-
+    } catch (error) {
+      console.error('Fetch error:', error);
     }
-  } catch (error) {
-    console.error('Fetch error:', error);
-  } finally {
+  };
 
-  }
-};
+  useEffect(()=>{
+    const docName = documentData?.name || id;
+    if (!docName) return;
+
+    if(!isCompleted)
+    {
+      const fetchAssignedUsers = async () => {
+        try {
+          const response = await fetch(
+            `/api/method/esign_app.api.get_assigned_users_list_check?user_document_name=${encodeURIComponent(docName)}`,
+            {
+              method: 'GET',
+              headers: {
+                'Content-Type': 'application/json',
+              },
+            }
+          );
+
+          if (response.ok) {
+            const data = await response.json();
+            setAssignedUsers(data.message.data.assigned_users || []);
+            setOpenSSL_List(data.message.data.opensslusedlist || []);
+            setIsRejected(data.message.data.isRejected || 0 );
+
+            if (data.message.data.assigned_users) {
+              const assignedUsers: Record<string, User> = typeof data.message.data.assigned_users === 'string'
+                ? JSON.parse(data.message.data.assigned_users)
+                : data.message.data.assigned_users;
+              const statusCounts: Record<string, number> = {
+                unseen: 0,
+                open: 0,
+                close: 0,
+              };
+
+              Object.values(assignedUsers).forEach((user) => {
+                if (user && user.status in statusCounts) {
+                  statusCounts[user.status]++;
+                }
+              });
+              if (statusCounts.unseen > 0 || statusCounts.open > 0) {
+                setIsCompleted(0);
+                return;
+              }
+              
+              if((statusCounts.open + statusCounts.unseen)==0){
+                setIsCompleted(1);
+                updateDocumentStatus(docName);
+              }
+            }
+          } else {
+            console.error('Error fetching data:', response.statusText);
+          }
+        } catch (error) {
+          console.error('Fetch error:', error);
+        }
+      };
+
+      fetchAssignedUsers();
+    }
+  },[id, isCompleted]);
 
   useEffect(() => {
-
     const fetchTemplateData = async () => {
-      
+      const docName = documentData?.name || id;
+      if (!docName) {
+        setDocNotFound(true);
+        setLoading(false);
+        return;
+      }
       try {
-        const response = await fetch(`/api/method/esign_app.api.get_document_components_and_basepdf?document_name=${documentData?documentData.name:''}`);
+        const response = await fetch(`/api/method/esign_app.api.get_document_components_and_basepdf?document_name=${encodeURIComponent(docName)}`);
         const result = await response.json();
-        // // // console.log("documentData :" ,JSON.stringify(documentData));
-        console.log(result);
-        if(result.message.document_json_data == null || result.message.base_pdf_datad == null)
-        {
-          return ;
-        }
-        if (result.message.status === 200) {
-          
-          setIsCompleted(result.message.iscompleted)
+        if (result.message && result.message.status === 200) {
+          if (!documentData && result.message.name) {
+            setDocumentData({
+              name: result.message.name,
+              document_title: result.message.document_title || result.message.name,
+              template_title: result.message.template_title || '',
+              owner_email: result.message.owner_email || '',
+              document_created_at: result.message.document_created_at || '',
+            });
+          }
+          setIsCompleted(result.message.iscompleted);
 
-          const parsedData = typeof result.message.document_json_data === 'string'
-          ? JSON.parse(result.message.document_json_data)
-          : result.message.document_json_data;
+          if (result.message.document_json_data != null && result.message.base_pdf_datad != null) {
+            const parsedData = typeof result.message.document_json_data === 'string'
+            ? JSON.parse(result.message.document_json_data)
+            : result.message.document_json_data;
 
-          const BasePDFData = typeof result.message.base_pdf_datad === 'string'
-          ? JSON.parse(result.message.base_pdf_datad)
-          : result.message.base_pdf_datad;
+            const BasePDFData = typeof result.message.base_pdf_datad === 'string'
+            ? JSON.parse(result.message.base_pdf_datad)
+            : result.message.base_pdf_datad;
 
+            const userStatusDoc = typeof result.message.assigned_users === 'string'
+            ? JSON.parse(result.message.assigned_users)
+            : result.message.assigned_users;
+            setEmailData(userStatusDoc);
 
-          const userStatusDoc = typeof result.message.assigned_users === 'string'
-          ? JSON.parse(result.message.assigned_users)
-          : result.message.assigned_users;
-          setEmailData(userStatusDoc)
-          console.log("User Status Document list ------------------>", userStatusDoc);
             try{
               for (let index in userStatusDoc) {
                 if (userStatusDoc.hasOwnProperty(index)) {
                   const user = userStatusDoc[index];
                   if (user.email === email) {
-                    console.log(`Email found at index ${index}, status: ${user.status}`);
-        
                     if (user.status === "unseen") {
                       user.status = "open";
                       userStatusDoc[index] = user;
-                      setEmailData(userStatusDoc)
+                      setEmailData(userStatusDoc);
                       const UserStatusUpdate = {
-                        document_title : documentData.name,
+                        document_title : docName,
                         assigned_user_list : JSON.stringify(userStatusDoc)
-                      }
+                      };
                       try {
-                        const response = await fetch('/api/method/esign_app.api.patch_user_status_document', {
+                        await fetch('/api/method/esign_app.api.patch_user_status_document', {
                           method: 'POST',
                           headers: {
                             'Content-Type': 'application/json'
                           },
                           body: JSON.stringify(UserStatusUpdate)
                         });
-                    
-                        const result = await response.json();
-                       console.log(JSON.stringify(result));
-                        if (result.message.status < 300) {
-                         
-                        } else {
-                         
-                        }
                       } catch (error) {
                         console.error('Error:', error);
                       }
@@ -276,7 +259,6 @@ const updateDocumentStatus = async () => {
                     }else if(user.status === "close")
                     {
                       setDocumentStatusUser(true);
-                      console.log(`Status: ${user.status}`);
                     }
                     break; 
                   }
@@ -287,29 +269,23 @@ const updateDocumentStatus = async () => {
 
             }
 
-
-
-          // console.log("here----->",userStatusDoc)
-          // const userArray = Object.values(userStatusDoc);
-          // const user = userArray.find((userObj:any,index) => userObj[index].email === email);
-
-          // console.log("userList" ,user);
-
-            console.log("Parrsed data : " , parsedData)
-        setComponents(parsedData);
-        setdatapdf(BasePDFData);
+            setComponents(parsedData);
+            setdatapdf(BasePDFData);
+          }
         } else {
-
+          setDocNotFound(true);
         }
       } catch (error) {
-
         console.error('Error:', error);
+        setDocNotFound(true);
+      } finally {
+        setLoading(false);
       }
     };
 
     fetchTemplateData();
     addAssignUser();
-  }, []);
+  }, [id]);
   const addAssignUser = () =>{
     const AssignedUsers: string[] = extractUniqueElements(components);
     setAssignedUser(AssignedUsers);
@@ -1011,9 +987,34 @@ const mergeAndPrintSave = async (MergedPDFData:string) => {
 
 
 
-if (!documentData) {
-  return <div>No Doc data available</div>;
-}
+  if (loading) {
+    return (
+      <div className="flex h-screen w-screen items-center justify-center bg-gray-50">
+        <div className="flex flex-col items-center gap-3">
+          <div className="h-10 w-10 animate-spin rounded-full border-4 border-teal-600 border-t-transparent"></div>
+          <p className="text-sm text-gray-600 font-medium">Loading Document...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!documentData || docNotFound) {
+    return (
+      <div className="flex h-screen w-screen flex-col items-center justify-center bg-gray-50 p-4">
+        <div className="max-w-md text-center bg-white p-8 rounded-xl shadow-sm border border-gray-100">
+          <div className="text-red-500 mb-3 text-4xl">📄</div>
+          <h2 className="text-xl font-bold text-gray-800 mb-2">Document Not Found</h2>
+          <p className="text-sm text-gray-500 mb-6">The document you are looking for does not exist or has been removed.</p>
+          <button
+            onClick={() => navigate('/documents')}
+            className="px-5 py-2.5 bg-[#283C42] hover:bg-[#1e2e33] text-white rounded-lg text-sm font-medium transition cursor-pointer"
+          >
+            Back to Documents
+          </button>
+        </div>
+      </div>
+    );
+  }
 //-------------------------------------------React UI part -------------------------------------------------
 return (
 <>

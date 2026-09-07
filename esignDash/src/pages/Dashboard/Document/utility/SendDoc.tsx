@@ -128,6 +128,7 @@ function SendDoc({ owner_email, assigned_user, template_tite, document_title , s
         document_name: document_title,
         user_mail: owner_email,
         isChecked: checked,
+        site_url: window.location.origin,
       };
       // // console.log(DocumentObj);
       try {

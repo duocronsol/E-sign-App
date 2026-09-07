@@ -572,6 +572,11 @@ def get_template_json(templete_name):
         doc = frappe.get_doc("TempleteList", templete_name)
         response = {
             'status': 200,
+            'name': doc.name,
+            'templete_title': doc.templete_title,
+            'templete_owner_email': doc.templete_owner_email,
+            'templete_owner_name': doc.templete_owner_name,
+            'templete_created_at': str(doc.templete_created_at) if doc.templete_created_at else None,
             'templete_json_data': doc.templete_json_data,
             'base_pdf_data': doc.base_pdf_data,
             'use_default_base_pdf' : doc.use_default_base_pdf,
@@ -676,6 +681,11 @@ def get_document_components_and_basepdf(document_name):
         doc = frappe.get_doc("DocumentList", document_name)
         response = {
             'status': 200,
+            'name': doc.name,
+            'document_title': doc.document_title,
+            'template_title': doc.template_title,
+            'owner_email': doc.owner_email,
+            'document_created_at': str(doc.document_created_at) if doc.document_created_at else None,
             'document_json_data': doc.document_json_data,
             'base_pdf_datad': doc.base_pdf_datad,
             'assigned_users': doc.assigned_users,
@@ -727,7 +737,7 @@ def patch_user_status_document(document_title, assigned_user_list):
 # update document and assign to users [ Frezzee the document ]
 
 @frappe.whitelist(allow_guest=True)
-def send_document_data(to, subject, body, document_name, user_mail, isChecked):
+def send_document_data(to, subject, body, document_name, user_mail, isChecked, site_url=None):
     try:
         doc = frappe.get_doc("DocumentList", document_name)
         
@@ -738,7 +748,7 @@ def send_document_data(to, subject, body, document_name, user_mail, isChecked):
         doc.isnoteditable = isChecked
         
         doc.save()
-        send_url_email(to, subject ,body)
+        send_url_email(to, subject, body, document_name=document_name, site_url=site_url)
 
         return {'status': 200, 'message': 'Document Assigned Successfully'}
     
@@ -747,20 +757,36 @@ def send_document_data(to, subject, body, document_name, user_mail, isChecked):
         return {'status': 500, 'message': str(e)}
 # End ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 
-def send_url_email(to, subject , message):
-    to_users=json.loads(to)
-    try: 
-        full_url = f"http://192.168.10.189:8080/"
-        emb_message = f"Dear User,<br><br>You Have been assigned to sign A Document by: <a href='{full_url}'>{full_url}</a><br><br>Thank you. <div>Discription: {message}</div>"
-        emails = [entry["email"] for entry in to_users.values()]
-        print(emails)
-        frappe.sendmail(
-            recipients=emails,
-            subject=subject,
-            message=emb_message
-        )
+def send_url_email(to, subject, message, document_name=None, site_url=None):
+    try:
+        to_users = json.loads(to) if isinstance(to, str) else to
+        # Determine the base site URL: prefer passed site_url, fallback to frappe.utils.get_url()
+        base = (site_url or "").rstrip("/")
+        if not base:
+            base = frappe.utils.get_url().rstrip("/")
+
+        if document_name:
+            full_url = f"{base}/esignDash/signer/{document_name}"
+        else:
+            full_url = f"{base}/esignDash"
+
+        emb_message = f"Dear User,<br><br>You have been assigned to sign a Document: <a href='{full_url}'>{full_url}</a><br><br>Thank you. <div>Description: {message}</div>"
+        
+        if isinstance(to_users, dict):
+            emails = [entry["email"] for entry in to_users.values() if isinstance(entry, dict) and "email" in entry]
+        elif isinstance(to_users, list):
+            emails = [entry["email"] if isinstance(entry, dict) else entry for entry in to_users]
+        else:
+            emails = []
+
+        if emails:
+            frappe.sendmail(
+                recipients=emails,
+                subject=subject,
+                message=emb_message
+            )
     except Exception as e:
-        print('Error-----------> URL',e)
+        frappe.log_error(frappe.get_traceback(), "send_url_email")
 
 # get List for User of Doc Assigned Fetch +++++++++++++++++++++++++++++++++++++++++++++++++++++++++  
 @frappe.whitelist(allow_guest=True)
@@ -1247,27 +1273,6 @@ def generate_and_sign_pdf(document_name):
 
 # ____________________________________________________________________________-
 
-# Send to eSign Button Apis &&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&
-@frappe.whitelist(allow_guest=True)
-def send_document_data(to, subject, body, document_name, user_mail, isChecked):
-    try:
-        doc = frappe.get_doc("DocumentList", document_name)
-        
-        doc.assigned_users = to
-        doc.document_subject = subject
-        doc.description = body
-        doc.user_mail = user_mail
-        doc.isnoteditable = isChecked
-        
-        doc.save()
-        send_url_email(to, subject ,body)
-
-        return {'status': 200, 'message': 'Document Assigned Successfully'}
-    
-    except Exception as e:
-        frappe.log_error(frappe.get_traceback(), "send_document_data")
-        return {'status': 500, 'message': str(e)}
-# End ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 
 def return_to_data_list(updatedComponentData):
     """Generate recipient structure from updatedComponentData."""
